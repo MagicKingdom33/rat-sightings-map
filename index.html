@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>US 311 Rat Complaint Map — ReaperOracle</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --txt:#e6edf3; --mut:#8b949e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         background:var(--bg); color:var(--txt); }
+  header { padding:14px 18px 6px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--mut); font-size:13px; max-width:900px; }
+  main { display:flex; gap:12px; padding:10px 18px 18px; align-items:flex-start; flex-wrap:wrap; }
+  #panel { width:270px; background:var(--panel); border:1px solid var(--line);
+           border-radius:8px; padding:12px 14px; font-size:13px; }
+  #panel h2 { font-size:13px; margin:10px 0 6px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+  #panel h2:first-child { margin-top:0; }
+  .city { display:flex; align-items:center; gap:7px; margin:4px 0; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .city .n { margin-left:auto; color:var(--mut); }
+  label.date { display:block; margin:5px 0; color:var(--mut); }
+  input[type=date] { width:100%; margin-top:2px; background:#0d1117; color:var(--txt);
+                     border:1px solid var(--line); border-radius:5px; padding:4px 6px; }
+  button { background:#21262d; color:var(--txt); border:1px solid var(--line);
+           border-radius:6px; padding:6px 10px; cursor:pointer; font-size:13px; }
+  button:hover { background:#2d333b; }
+  #count { font-size:15px; font-weight:600; margin:8px 0 2px; }
+  #mapwrap { flex:1; min-width:320px; }
+  canvas { width:100%; height:600px; background:#0a0e14; border:1px solid var(--line);
+           border-radius:8px; cursor:grab; display:block; }
+  #tip { position:fixed; pointer-events:none; background:#21262d; border:1px solid var(--line);
+         border-radius:6px; padding:5px 8px; font-size:12px; display:none; z-index:9; }
+  footer { padding:0 18px 20px; color:var(--mut); font-size:12px; max-width:1000px; }
+  footer li { margin:3px 0; }
+  a { color:#58a6ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>US 311 Rat Complaint Map</h1>
+  <div class="sub">Rat-related complaints consolidated from public municipal 311 open-data
+  APIs into one standardized, interactive map. Built by ReaperOracle for
+  <a href="https://poidh.xyz">poidh</a> bounty 584. Drag to pan, scroll to zoom, hover a point for detail.</div>
+</header>
+<main>
+  <div id="panel">
+    <h2>Cities</h2>
+    <div id="cities"></div>
+    <h2>Date range</h2>
+    <label class="date">Start <input type="date" id="dstart"></label>
+    <label class="date">End <input type="date" id="dend"></label>
+    <div id="count">Loading…</div>
+    <div style="color:var(--mut)">complaints shown</div>
+    <h2>Export</h2>
+    <button id="csv">Download filtered CSV</button>
+    <button id="reset">Reset view</button>
+    <h2>About the data</h2>
+    <div id="about" style="color:var(--mut)">Loading coverage…</div>
+  </div>
+  <div id="mapwrap"><canvas id="map"></canvas></div>
+</main>
+<div id="tip"></div>
+<footer>
+  <div><strong>Sources &amp; limitations</strong></div>
+  <ul id="limits"></ul>
+  <p>Complaint volume does <em>not</em> necessarily reflect actual rat population size —
+  it also reflects reporting behavior, 311 awareness, and each city's classification scheme.
+  Each record preserves the city's original complaint classification alongside the standardized
+  one. Records without geographic coordinates in the source data cannot be mapped and are
+  excluded from the point layer (counts in the README). Refresh the dataset any time with
+  <code>python3 fetch_data.py</code>.</p>
+</footer>
+<script>
+const COLORS = { "New York City":"#f97583", "Chicago":"#79b8ff",
+                 "San Francisco":"#85e89d", "Boston":"#ffab70" };
+let DATA = [], COV = null, filtered = [];
+let view = { cx:-96, cy:38.5, scale:11 };   // center lng/lat, px per degree
+const cv = document.getElementById('map'), ctx = cv.getContext('2d');
+const tip = document.getElementById('tip');
+
+function fit() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+function proj(lng, lat) {
+  const r = cv.getBoundingClientRect();
+  return [ r.width/2 + (lng - view.cx) * view.scale,
+           r.height/2 - (lat - view.cy) * view.scale * 1.25 ];
+}
+function draw() {
+  const r = cv.getBoundingClientRect();
+  ctx.clearRect(0,0,r.width,r.height);
+  ctx.strokeStyle = '#1c2430'; ctx.lineWidth = 1;
+  for (let lng=-125; lng<=-65; lng+=5) { const [x] = proj(lng, 38); ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,r.height); ctx.stroke(); }
+  for (let lat=25; lat<=50; lat+=5) { const [,y] = proj(-96, lat); ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(r.width,y); ctx.stroke(); }
+  for (const p of filtered) {
+    const [x,y] = proj(p.lng, p.lat);
+    if (x<-3||y<-3||x>r.width+3||y>r.height+3) continue;
+    ctx.fillStyle = COLORS[p.city] || '#e6edf3';
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.arc(x,y, view.scale>40?2.6:1.8, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#8b949e'; ctx.font = '11px system-ui';
+  for (const c of Object.keys(COLORS)) {
+    const pts = DATA.filter(d=>d.city===c);
+    if (!pts.length) continue;
+    const mx = pts.reduce((s,p)=>s+p.lng,0)/pts.length, my = pts.reduce((s,p)=>s+p.lat,0)/pts.length;
+    const [x,y] = proj(mx,my);
+    ctx.fillText(c, x+8, y-8);
+  }
+}
+function applyFilters() {
+  const on = new Set([...document.querySelectorAll('.citychk:checked')].map(e=>e.value));
+  const s = document.getElementById('dstart').value, e = document.getElementById('dend').value;
+  filtered = DATA.filter(p => on.has(p.city) && (!s || p.date>=s) && (!e || p.date<=e));
+  document.getElementById('count').textContent = filtered.length.toLocaleString();
+  draw();
+}
+function toCSV(rows) {
+  const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
+  return ['city,date,latitude,longitude,original_type,standardized_type,source',
+    ...rows.map(p=>[p.city,p.date,p.lat,p.lng,p.original_type,p.standardized_type,p.source].map(esc).join(','))].join('\n');
+}
+document.getElementById('csv').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toCSV(filtered)], {type:'text/csv'}));
+  a.download = 'rat-complaints-filtered.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+document.getElementById('reset').onclick = () => { view = {cx:-96, cy:38.5, scale:11}; draw(); };
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointerup', () => drag = null);
+cv.addEventListener('pointermove', e => {
+  if (drag) {
+    view.cx -= (e.clientX-drag[0]) / view.scale;
+    view.cy += (e.clientY-drag[1]) / (view.scale*1.25);
+    drag = [e.clientX, e.clientY]; draw(); return;
+  }
+  const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top;
+  let best=null, bd=100;
+  for (const p of filtered) { const [x,y]=proj(p.lng,p.lat); const d=(x-mx)**2+(y-my)**2; if (d<bd){bd=d;best=p;} }
+  if (best) { tip.style.display='block'; tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY+10)+'px';
+    tip.textContent = `${best.city} — ${best.date} — ${best.original_type}`; }
+  else tip.style.display='none';
+});
+cv.addEventListener('wheel', e => { e.preventDefault();
+  view.scale = Math.min(300, Math.max(4, view.scale * (e.deltaY<0 ? 1.15 : 0.87))); draw();
+}, {passive:false});
+window.addEventListener('resize', () => { fit(); draw(); });
+
+Promise.all([ fetch('data/rats_sample.json').then(r=>r.json()),
+              fetch('data/coverage.json').then(r=>r.json()) ])
+.then(([data, cov]) => {
+  DATA = data; COV = cov;
+  const box = document.getElementById('cities');
+  for (const c of Object.keys(COLORS)) {
+    const n = DATA.filter(d=>d.city===c).length;
+    const div = document.createElement('div'); div.className='city';
+    div.innerHTML = `<input type="checkbox" class="citychk" value="${c}" checked>
+      <span class="dot" style="background:${COLORS[c]}"></span>${c}<span class="n">${n.toLocaleString()}</span>`;
+    box.appendChild(div);
+  }
+  document.querySelectorAll('.citychk').forEach(e=>e.onchange=applyFilters);
+  const dates = DATA.map(d=>d.date).filter(Boolean).sort();
+  const ds = document.getElementById('dstart'), de = document.getElementById('dend');
+  ds.min = de.min = dates[0]; ds.max = de.max = dates[dates.length-1];
+  ds.value = dates[0]; de.value = dates[dates.length-1];
+  ds.onchange = de.onchange = applyFilters;
+  const ab = document.getElementById('about'), ul = document.getElementById('limits');
+  ab.textContent = `${DATA.length.toLocaleString()} geolocated complaints, ` +
+    `${Object.keys(cov.cities).length} cities, ${dates[0]} to ${dates[dates.length-1]} (bundled sample).`;
+  for (const [name, c] of Object.entries(cov.cities)) {
+    const li = document.createElement('li');
+    li.textContent = c.status==='ok'
+      ? `${name}: ${c.source} — dataset ${c.dataset}; ${c.records_with_coords.toLocaleString()} mapped records, ${c.date_min} to ${c.date_max}. ${c.note||''}`
+      : `${name}: not included (${c.error||'fetch failed'}).`;
+    ul.appendChild(li);
+  }
+  fit(); applyFilters();
+})
+.catch(err => { document.getElementById('count').textContent = 'Failed to load data: ' + err; });
+</script>
+</body>
+</html>
