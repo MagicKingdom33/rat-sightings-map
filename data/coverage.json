@@ -1,0 +1,55 @@
+{
+ "generated_at": "2026-11-28T03:29:32.817273+00:00",
+ "standardized_type": "Rat-related complaint",
+ "cities": {
+  "New York City": {
+   "status": "ok",
+   "records_with_coords": 3976,
+   "date_min": "2026-10-08",
+   "date_max": "2026-11-26",
+   "dataset": "erm2-nwe9",
+   "endpoint": "https://data.cityofnewyork.us/resource/erm2-nwe9.json",
+   "original_types": [
+    "Rodent"
+   ],
+   "note": "complaint_type = 'Rodent' (sightings, conditions, inspections)."
+  },
+  "Chicago": {
+   "status": "ok",
+   "records_with_coords": 4000,
+   "date_min": "2018-10-29",
+   "date_max": "2018-12-18",
+   "dataset": "97t6-zrhs",
+   "endpoint": "https://data.cityofchicago.org/resource/97t6-zrhs.json",
+   "original_types": [
+    "Rodent Baiting/Rat Complaint"
+   ],
+   "note": "Dedicated Rodent Baiting service-request dataset (historical file)."
+  },
+  "San Francisco": {
+   "status": "ok",
+   "records_with_coords": 4000,
+   "date_min": "2019-01-20",
+   "date_max": "2026-11-26",
+   "dataset": "vw6y-z8j6",
+   "endpoint": "https://data.sf.gov/resource/vw6y-z8j6.json",
+   "original_types": [
+    "Building - Infestation_Rodent_Insect",
+    "infestation_rodent_insect"
+   ],
+   "note": "311 Cases: rodent reports are filed under service_subtype (*Infestation_Rodent_Insect*), not service_name."
+  },
+  "Boston": {
+   "status": "ok",
+   "records_with_coords": 3985,
+   "date_min": "2026-05-28",
+   "date_max": "2026-11-10",
+   "dataset": "1a0b420d-99f1-4887-9851-990b2a5a6e17",
+   "endpoint": "https://data.boston.gov (CKAN datastore)",
+   "original_types": [
+    "Rodent Activity"
+   ],
+   "note": "Most recent yearly resource file only."
+  }
+ }
+}
